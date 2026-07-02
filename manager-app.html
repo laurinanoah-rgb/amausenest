@@ -1146,6 +1146,32 @@ onSnapshot(collection(db,'schlisstage'),snap=>{
   renderSchlisstage();
 });
 
+// ── Sync-Optimierung: Reconnect bei Vordergrund & Online ──
+// Wenn App aus dem Hintergrund kommt (Handy entsperrt), UI sofort aktualisieren
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    // Firebase onSnapshot reconnects intern, aber UI muss neu gerendert werden
+    const active = document.querySelector('.nav-btn.active')?.dataset?.tab;
+    if (active === 'akten') renderAkten();
+    if (active === 'home') { updateStats(); renderChildList(); }
+    if (active === 'krankmeldungen') renderKrankmeldungen();
+    const b = document.getElementById('syncBadge');
+    if (b && navigator.onLine) { b.textContent = '● Live'; b.className = 'sync-badge'; }
+  }
+});
+// Netzwerk wieder online → UI aktualisieren + Badge setzen
+window.addEventListener('online', () => {
+  const b = document.getElementById('syncBadge');
+  if (b) { b.textContent = '● Live'; b.className = 'sync-badge'; }
+  showToast('🔄 Verbindung wiederhergestellt – Daten synchronisiert');
+  renderChildList(); renderKrankmeldungen();
+});
+window.addEventListener('offline', () => {
+  const b = document.getElementById('syncBadge');
+  if (b) { b.textContent = '● Offline'; b.className = 'sync-badge offline'; }
+  showToast('⚠️ Keine Verbindung – Offline-Modus', 4000);
+});
+
 const SS_LABELS={urlaub:'🏖️ Urlaub',schliesstag:'🔒 Schließtag',feiertag:'🎉 Feiertag'};
 const SS_TAG_CLS={urlaub:'ss-tag-urlaub',schliesstag:'ss-tag-schliesstag',feiertag:'ss-tag-feiertag'};
 

@@ -1248,6 +1248,31 @@ window.logout=function(){if(chatUnsub)chatUnsub();if(kindUnsub)kindUnsub();if(do
 function showToast(msg,dur=2800){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),dur);}
 function escHtml(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML;}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closePreview();});
+// ── Sync-Optimierung: Reconnect bei Vordergrund & Online ──
+// Wenn App aus Hintergrund kommt (z.B. Handy entsperrt), alle Listener neu starten
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && SESSION) {
+    startKindListener();
+    startDocsListener();
+    startChatListener();
+    startSchlisstageListener();
+    startKrankmeldungListener();
+    startAnkuendigungListener();
+  }
+});
+// Wenn Netzwerk wiederhergestellt wird (z.B. nach Tunnelfahrt)
+window.addEventListener('online', () => {
+  if (SESSION) {
+    startKindListener();
+    startDocsListener();
+    startChatListener();
+    showToast('🔄 Verbindung wiederhergestellt – Daten aktuell');
+  }
+});
+window.addEventListener('offline', () => {
+  showToast('⚠️ Keine Verbindung – Daten könnten veraltet sein', 4000);
+});
+
 // ── Hardware-Zurück-Taste (Android) ───────────────────────
 window.addEventListener('popstate',function(e){
   // Preview-Modal schließen falls offen
