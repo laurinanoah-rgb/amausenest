@@ -619,6 +619,10 @@ const db = getFirestore(app);
 const auth = getAuth(app);
 
 // Anonym einloggen damit Firestore-Regeln (isAuth()) erfüllt sind
+// authReady: Promise das resolved sobald Auth bereit ist
+const authReady = new Promise(resolve => {
+  const unsub = onAuthStateChanged(auth, user => { unsub(); resolve(user); });
+});
 signInAnonymously(auth).catch(e => console.warn('Auth:', e));
 
 let activeUnsubs=[], elternDocs=[], currentKindData=null, currentKindId=null, currentKindName='';
@@ -660,15 +664,19 @@ window.doLogin = async function(){
   errEl.classList.remove('show');
   if(!u||!p){errEl.classList.add('show');return;}
   try{
+    // Warten bis Anonymous Auth bereit ist, dann erst Firestore lesen
+    if(!auth.currentUser) await authReady;
     const snap=await getDoc(doc(db,'eltern',u));
     if(snap.exists()&&snap.data().pass===p){
       window.closeLogin();
       startPortal({id:snap.id,...snap.data()});
     }else{
+      errEl.textContent='❌ Benutzername oder Passwort falsch.';
       errEl.classList.add('show');
       document.getElementById('loginPass').value='';
     }
   }catch(e){
+    console.error('Login Fehler:',e);
     errEl.textContent='⚠️ Verbindungsfehler. Bitte nochmal versuchen.';
     errEl.classList.add('show');
   }
