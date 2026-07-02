@@ -1235,6 +1235,18 @@ window.deleteSchlisstag=async function(id){
 };
 
 // ── Midnight Reset ─────────────────────────────────────────
+// Planen: Timer der EXAKT um Mitternacht feuert (auch wenn App offen bleibt)
+function scheduleMidnightReset(){
+  const now=new Date();
+  const nextMidnight=new Date(now);
+  nextMidnight.setHours(24,0,0,150); // nächste Mitternacht + 150ms Puffer
+  const ms=nextMidnight-now;
+  setTimeout(async()=>{
+    await checkMidnightReset();
+    scheduleMidnightReset(); // nächste Nacht einplanen
+  },ms);
+}
+
 async function checkMidnightReset(){
   try{
     const today=new Date();
@@ -3974,6 +3986,7 @@ function afterLogin(){
   const days=['So','Mo','Di','Mi','Do','Fr','Sa'],months=['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
   document.getElementById('dashDate').textContent=days[now.getDay()]+', '+now.getDate()+'. '+months[now.getMonth()]+' '+now.getFullYear();
   checkMidnightReset();
+  scheduleMidnightReset(); // Timer für automatischen Reset um 0 Uhr einplanen
 }
 window.doLogin=async function(){
   const u=document.getElementById('loginUser').value.trim();
