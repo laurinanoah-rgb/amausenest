@@ -618,12 +618,18 @@ function renderCal(){
   g.innerHTML=['Mo','Di','Mi','Do','Fr','Sa','So'].map(d=>`<div class="cal-day-name">${d}</div>`).join('');
   for(let i=0;i<off;i++)g.innerHTML+='<div class="cal-day"></div>';
   const isCurrentMonth=(calViewYear===curY&&calViewMonth===curM);
-  const present=KIND_DATA?.present||[];
-  const absent=KIND_DATA?.absent||[];
+  // Persistente Daten aus attendance{}/absences{} (YYYY-MM → [Tage])
+  const key=calViewYear+'-'+String(calViewMonth+1).padStart(2,'0');
+  let present=[];
+  if(KIND_DATA?.attendance&&Array.isArray(KIND_DATA.attendance[key])){present=KIND_DATA.attendance[key];}
+  else if(isCurrentMonth){present=KIND_DATA?.present||[];}
+  let absent=[];
+  if(KIND_DATA?.absences&&Array.isArray(KIND_DATA.absences[key])){absent=KIND_DATA.absences[key];}
+  else if(isCurrentMonth){absent=KIND_DATA?.absent||[];}
   let pCount=0,aCount=0,wdCount=0;
   for(let d=1;d<=dim;d++){
     const wd=new Date(calViewYear,calViewMonth,d).getDay();
-    const isWd=wd>=1&&wd<=5;if(isWd&&d<=curD)wdCount++;
+    const isWd=wd>=1&&wd<=5;if(isWd&&(d<curD||(d===curD&&!isCurrentMonth)||(!isCurrentMonth&&calViewYear<curY)||(calViewYear===curY&&calViewMonth<curM)))wdCount++;
     let cls='cal-day';
     const isToday=isCurrentMonth&&d===curD;
     if(isToday)cls+=' today';
