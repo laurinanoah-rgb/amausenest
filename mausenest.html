@@ -604,7 +604,6 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, collection, doc, onSnapshot, getDoc, query, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 const firebaseConfig = {
   apiKey:"AIzaSyDN5bGV96Mu5NLr737Muqm2rvRUhXp2Lnw",
@@ -616,14 +615,6 @@ const firebaseConfig = {
 };
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
-const auth = getAuth(app);
-
-// Anonym einloggen damit Firestore-Regeln (isAuth()) erfüllt sind
-// authReady: Promise das resolved sobald Auth bereit ist
-const authReady = new Promise(resolve => {
-  const unsub = onAuthStateChanged(auth, user => { unsub(); resolve(user); });
-});
-signInAnonymously(auth).catch(e => console.warn('Auth:', e));
 
 let activeUnsubs=[], elternDocs=[], currentKindData=null, currentKindId=null, currentKindName='';
 
@@ -664,8 +655,6 @@ window.doLogin = async function(){
   errEl.classList.remove('show');
   if(!u||!p){errEl.classList.add('show');return;}
   try{
-    // Warten bis Anonymous Auth bereit ist, dann erst Firestore lesen
-    if(!auth.currentUser) await authReady;
     const snap=await getDoc(doc(db,'eltern',u));
     if(snap.exists()&&snap.data().pass===p){
       window.closeLogin();
