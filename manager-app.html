@@ -968,6 +968,10 @@
     <div style="background:#fff3cd;border-radius:10px;padding:10px 14px;font-size:0.82rem;color:#856404;margin-bottom:18px">
       ℹ️ Die Eltern registrieren sich selbst mit dieser E-Mail-Adresse und einem eigenen Passwort. Sie erhalten dafür automatisch einen einmaligen Einladungscode per Mail. Nach dem Anlegen wird zusätzlich der Betreuungsvertrag zum Drucken geöffnet.
     </div>
+
+    <div class="section-divider">📝 VERTRAGSDETAILS (füllt den Vertrag automatisch aus)</div>
+    <div id="akVertragFelder"></div>
+
     <button class="btn btn-gold" onclick="confirmAddKind()">👶 Kind anlegen &amp; Vertrag generieren</button>
     <button onclick="window.closeAddKindModal()" style="margin-top:10px;width:100%;padding:12px;border:none;background:transparent;color:#a07828;font-family:'Nunito',sans-serif;font-weight:700;cursor:pointer">Abbrechen</button>
   </div>
@@ -1787,7 +1791,9 @@ function renderKindMgmtList(){
             <input class="form-input" id="edit-pflegegeld-${c.id}" type="number" min="0" step="0.01" value="${c.pflegegeld||''}" placeholder="z.B. 650" style="margin-bottom:0;padding:10px 12px"/>
           </div>
         </div>
-        <button class="btn-sm btn-gold" style="width:100%;padding:11px;margin-bottom:4px" onclick="window.saveKindStamm('${c.id}')">💾 Stammdaten speichern</button>
+        <div class="kind-acc-section" style="margin-top:10px">📝 Vertragsdetails</div>
+        <div id="vertragFelder-${c.id}" style="margin-bottom:8px"></div>
+        <button class="btn-sm btn-gold" style="width:100%;padding:11px;margin-bottom:4px" onclick="window.saveKindStamm('${c.id}')">💾 Stammdaten & Vertragsdetails speichern</button>
 
         <div class="kind-acc-section">🎨 Emoji & Farbe</div>
         <div class="emoji-picker" id="ep-${c.id}" style="margin-bottom:8px">${emojiPicker}</div>
@@ -1802,6 +1808,8 @@ function renderKindMgmtList(){
       </div>
     </div>`;
   }).join('');
+  // Vertragsfelder erst nach dem Einfügen ins DOM befüllen (brauchen echte Elemente)
+  sorted.forEach(c=>renderVertragFelder('vertragFelder-'+c.id,c.vertrag||{}));
 }
 
 window.toggleKindAcc=function(id){
@@ -1816,11 +1824,13 @@ window.saveKindStamm=async function(id){
   const age=document.getElementById('edit-age-'+id).value.trim();
   const beginn=document.getElementById('edit-beginn-'+id).value;
   const pflegegeld=parseFloat(document.getElementById('edit-pflegegeld-'+id).value)||0;
+  const vertrag=readVertragFelder('vertragFelder-'+id);
   if(!age){showToast('⚠️ Alter eingeben!');return;}
   try{
-    await updateDoc(doc(db,'kinder',id),{age,betreuungsBeginn:beginn||null,pflegegeld});
-    // Optimistic update: CHILDREN sofort mit neuem Pflegegeld aktualisieren
-    if(CHILDREN[id])CHILDREN[id].pflegegeld=pflegegeld;
+    await updateDoc(doc(db,'kinder',id),{age,betreuungsBeginn:beginn||null,pflegegeld,vertrag});
+    logAudit('stammdaten_bearbeitet',{kindId:id});
+    // Optimistic update: CHILDREN sofort mit neuem Pflegegeld/Vertrag aktualisieren
+    if(CHILDREN[id]){CHILDREN[id].pflegegeld=pflegegeld;CHILDREN[id].vertrag=vertrag;}
     // localStorage-Override löschen → renderSteuerRechner nimmt direkt den CHILDREN-Wert
     localStorage.removeItem('mausenest_pflegegeld_'+id);
     renderSteuerRechner();
@@ -3425,12 +3435,50 @@ window.genRechtsDoc=async function(type){
   }catch(e){showToast('❌ Fehler: '+e.message);console.error(e);}
 };
 
+// ── Vertragsassistent: Fragen-Konfiguration ─────────────────
+// Jede Zeile hier entspricht genau einer Lücke im Vertragstext (generateContractPDF).
+// Ein neues Vertragsdetail hinzuzufügen bedeutet: hier eine Zeile ergänzen +
+// in generateContractPDF() an der passenden Stelle v.<id> einsetzen. Kein
+// Umbau der Formular-Logik nötig (Formular & Auslesen sind generisch).
+const VERTRAGSFELDER=[
+  {id:'zeitVon',label:'BETREUUNGSZEIT VON',type:'time',default:'07:30'},
+  {id:'zeitBis',label:'BETREUUNGSZEIT BIS',type:'time',default:'15:30'},
+  {id:'entgelt',label:'MONATLICHES BETREUUNGSENTGELT (€)',type:'number',placeholder:'z.B. 650'},
+  {id:'verpflegungArt',label:'VERPFLEGUNGSKOSTEN',type:'select',options:[
+    {v:'enthalten',l:'Im Entgelt enthalten'},
+    {v:'separat',l:'Separat berechnet'}
+  ],default:'enthalten'},
+  {id:'verpflegungBetrag',label:'VERPFLEGUNG: BETRAG (€, nur falls separat)',type:'number',placeholder:'z.B. 60'}
+];
+function renderVertragFelder(containerId,vals){
+  vals=vals||{};
+  const el=document.getElementById(containerId);if(!el)return;
+  el.innerHTML=VERTRAGSFELDER.map(f=>{
+    const v=vals[f.id]!==undefined&&vals[f.id]!==null?vals[f.id]:(f.default||'');
+    const id=containerId+'_'+f.id;
+    if(f.type==='select'){
+      const opts=f.options.map(o=>`<option value="${o.v}" ${o.v===v?'selected':''}>${o.l}</option>`).join('');
+      return `<label class="form-label">${f.label}</label><select class="form-input" id="${id}">${opts}</select>`;
+    }
+    return `<label class="form-label">${f.label}</label><input class="form-input" id="${id}" type="${f.type}" placeholder="${f.placeholder||''}" value="${v}"/>`;
+  }).join('');
+}
+function readVertragFelder(containerId){
+  const out={};
+  VERTRAGSFELDER.forEach(f=>{
+    const el=document.getElementById(containerId+'_'+f.id);
+    out[f.id]=el?el.value.trim():'';
+  });
+  return out;
+}
+
 // ── Kind hinzufügen ────────────────────────────────────────
 window.openAddKindModal=function(){
   ['akVorname','akFamilienname','akAlter','akBeginn','akElternName','akUsername','akEmail'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   newKindEmoji='🐭';newKindColor='#ffe599';
   document.querySelectorAll('.emoji-btn').forEach((b,i)=>b.classList.toggle('selected',i===0));
   document.querySelectorAll('.color-dot').forEach((b,i)=>b.classList.toggle('selected',i===0));
+  renderVertragFelder('akVertragFelder');
   document.getElementById('addKindModal').classList.add('active');
 };
 window.closeAddKindModal=function(){document.getElementById('addKindModal').classList.remove('active');};
@@ -3461,8 +3509,9 @@ window.confirmAddKind=async function(){
   const email=document.getElementById('akEmail').value.trim();
   if(!vorname||!familienname||!alter||!beginn||!elternName||!username||!email){showToast('⚠️ Bitte alle Pflichtfelder ausfüllen!');return;}
   const fullName=vorname+' '+familienname;
+  const vertrag=readVertragFelder('akVertragFelder');
   try{
-    const kindRef=await addDoc(collection(db,'kinder'),{name:fullName,vorname,familienname,age:alter,emoji:newKindEmoji,color:newKindColor,status:'abwesend',arrivedAt:'',sleepAt:'',goneAt:'',present:[],absent:[],notes:'',betreuungsBeginn:beginn,ts:Date.now()});
+    const kindRef=await addDoc(collection(db,'kinder'),{name:fullName,vorname,familienname,age:alter,emoji:newKindEmoji,color:newKindColor,status:'abwesend',arrivedAt:'',sleepAt:'',goneAt:'',present:[],absent:[],notes:'',betreuungsBeginn:beginn,vertrag,ts:Date.now()});
     await setDoc(doc(db,'eltern',username),{name:elternName,email,uid:null,kind:kindRef.id,kindName:fullName,ts:Date.now()});
     const inviteCode=genInviteCode();
     await setDoc(doc(db,'invites',inviteCode),{elternId:username,kindId:kindRef.id,createdAt:Date.now()});
@@ -3470,7 +3519,7 @@ window.confirmAddKind=async function(){
     window.closeAddKindModal();
     showToast(`✅ ${fullName} wurde hinzugefügt!`);
     setTimeout(()=>{
-      generateContractPDF({vorname,familienname,alter,beginn,emoji:newKindEmoji},{name:elternName,email,username},kindRef.id);
+      generateContractPDF({vorname,familienname,alter,beginn,emoji:newKindEmoji},{name:elternName,email,username},kindRef.id,vertrag);
       setTimeout(()=>generateLoginPDF(fullName,elternName,email,inviteCode,kindRef.id),600);
       setTimeout(()=>_sendInviteMail(elternName,email,inviteCode),1200);
     },800);
@@ -3743,7 +3792,8 @@ window.printContract=function(kindId){
   generateContractPDF(
     {vorname:c.vorname||c.name.split(' ')[0],familienname:c.familienname||c.name.split(' ').slice(1).join(' '),alter:c.age||'__',beginn:c.betreuungsBeginn||'',emoji:c.emoji||'🐭'},
     {name:ed.name||'',email:ed.email||'',username:eu},
-    kindId
+    kindId,
+    c.vertrag||{}
   );
 };
 
@@ -3883,7 +3933,8 @@ function generateLoginPDF(kindName,elternName,email,inviteCode,kindId){
   }
 }
 
-function generateContractPDF(k,e,kindId){
+function generateContractPDF(k,e,kindId,v){
+  v=v||{};
   const {jsPDF}=window.jspdf;
   const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
   const PW=210,PH=297,ML=20,MR=20,MT=18,TW=PW-ML-MR;
@@ -3963,11 +4014,13 @@ function generateContractPDF(k,e,kindId){
   paragraph('§ 1  Vertragsgegenstand',
     'Die Kindertagespflegeperson (nachfolgend: Tagespflegeperson) übernimmt die Betreuung, Bildung, Erziehung und Versorgung des oben genannten Kindes gemäß § 22 ff. SGB VIII. Die Betreuung findet in den Räumlichkeiten der Tagespflegeperson statt und orientiert sich am Wohl und den individuellen Bedürfnissen des Kindes.');
 
+  const zeitVon=v.zeitVon||'_______',zeitBis=v.zeitBis||'_______';
+  const entgelt=v.entgelt?v.entgelt+',00':'________________';
   paragraph('§ 2  Betreuungsbeginn und Betreuungsumfang',
-    '(1) Die Betreuung beginnt am: '+bf+'\n(2) Betreuungszeiten: Montag bis Freitag, _______ Uhr bis _______ Uhr\n(3) Abweichende Betreuungszeiten bedürfen schriftlicher Absprache.\n(4) Änderungen sind mindestens 2 Wochen im Voraus mitzuteilen.');
+    '(1) Die Betreuung beginnt am: '+bf+'\n(2) Betreuungszeiten: Montag bis Freitag, '+zeitVon+' Uhr bis '+zeitBis+' Uhr\n(3) Abweichende Betreuungszeiten bedürfen schriftlicher Absprache.\n(4) Änderungen sind mindestens 2 Wochen im Voraus mitzuteilen.');
 
   paragraph('§ 3  Betreuungsentgelt',
-    '(1) Das monatliche Betreuungsentgelt beträgt: ________________ €\n(2) Das Entgelt ist monatlich im Voraus, spätestens am 1. eines jeden Monats zu entrichten.\n(3) Zahlungsweg: Überweisung auf das Konto der Tagespflegeperson.\n(4) Bei verspäteter Zahlung (über 5 Werktage) kann eine Mahngebühr von 5,00 € erhoben werden.');
+    '(1) Das monatliche Betreuungsentgelt beträgt: '+entgelt+' €\n(2) Das Entgelt ist monatlich im Voraus, spätestens am 1. eines jeden Monats zu entrichten.\n(3) Zahlungsweg: Überweisung auf das Konto der Tagespflegeperson.\n(4) Bei verspäteter Zahlung (über 5 Werktage) kann eine Mahngebühr von 5,00 € erhoben werden.');
 
   paragraph('§ 4  Betreuungsentgelt bei Abwesenheit',
     '(1) Das Entgelt ist grundsätzlich unabhängig von der Inanspruchnahme zu entrichten (Platzreservierung).\n(2) Bei nachgewiesener Erkrankung wird das Entgelt ab dem 4. Fehltag in Folge um 50 % reduziert (max. 4 Wochen/Jahr).\n(3) Bei Erkrankung oder Urlaub der Tagespflegeperson entfällt das Entgelt für die betroffenen Tage.');
@@ -3987,8 +4040,11 @@ function generateContractPDF(k,e,kindId){
   paragraph('§ 9  Eingewöhnung',
     'Die Eingewöhnung erfolgt nach dem Berliner Eingewöhnungsmodell (ca. 2–4 Wochen). Eine Begleitperson ist täglich anwesend und jederzeit erreichbar. Das Entgelt beginnt ab dem ersten Eingewöhnungstag.');
 
+  const verpflegungText=v.verpflegungArt==='separat'
+    ? '☑ separat berechnet: '+(v.verpflegungBetrag||'_______')+' € pro Monat   ☐ im Entgelt enthalten'
+    : '☑ im Entgelt enthalten   ☐ separat berechnet: _______ € pro Monat';
   paragraph('§ 10  Verpflegung',
-    '(1) Die Tagespflegeperson stellt altersgerechte Mahlzeiten und Snacks bereit.\n(2) Allergien und Unverträglichkeiten sind vor Betreuungsbeginn schriftlich mitzuteilen.\n(3) Verpflegungskosten: □ im Entgelt enthalten   □ _______ € pro Monat separat');
+    '(1) Die Tagespflegeperson stellt altersgerechte Mahlzeiten und Snacks bereit.\n(2) Allergien und Unverträglichkeiten sind vor Betreuungsbeginn schriftlich mitzuteilen.\n(3) Verpflegungskosten: '+verpflegungText);
 
   paragraph('§ 11  Datenschutz (DSGVO)',
     '(1) Personenbezogene Daten werden ausschließlich zur Vertragserfüllung verarbeitet (Art. 6 Abs. 1 lit. b DSGVO).\n(2) Gespeichert: Name, Alter, Gesundheitsdaten des Kindes; Kontaktdaten der Erziehungsberechtigten.\n(3) Keine Weitergabe an Dritte, außer gesetzlich vorgeschrieben. Auskunfts-, Berichtigungs- und Löschrechte gem. Art. 15–18 DSGVO bestehen jederzeit.\n(4) Aufbewahrungsfrist: 3 Jahre nach Vertragsende, danach Löschung.');
