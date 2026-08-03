@@ -926,14 +926,12 @@
     <div class="section-divider">👨‍👩‍👧 ELTERNZUGANG (für Eltern-Login)</div>
     <label class="form-label">NAME DER ERZIEHUNGSBERECHTIGTEN *</label>
     <input class="form-input" id="akElternName" type="text" placeholder="z.B. Familie Müller"/>
-    <label class="form-label">LOGIN-BENUTZERNAME *</label>
+    <label class="form-label">LOGIN-BENUTZERNAME (INTERN) *</label>
     <input class="form-input" id="akUsername" type="text" placeholder="eltern.lena.mueller"/>
-    <label class="form-label">LOGIN-PASSWORT *</label>
-    <input class="form-input" id="akPasswort" type="text" placeholder="Sicheres Passwort vergeben…"/>
-    <label class="form-label">E-MAIL (OPTIONAL)</label>
+    <label class="form-label">E-MAIL DER ERZIEHUNGSBERECHTIGTEN *</label>
     <input class="form-input" id="akEmail" type="email" placeholder="eltern@email.de" style="margin-bottom:6px"/>
     <div style="background:#fff3cd;border-radius:10px;padding:10px 14px;font-size:0.82rem;color:#856404;margin-bottom:18px">
-      ℹ️ Nach dem Anlegen wird der Betreuungsvertrag automatisch zum Drucken geöffnet.
+      ℹ️ Die Eltern registrieren sich selbst mit dieser E-Mail-Adresse und einem eigenen Passwort. Sie erhalten dafür automatisch einen einmaligen Einladungscode per Mail. Nach dem Anlegen wird zusätzlich der Betreuungsvertrag zum Drucken geöffnet.
     </div>
     <button class="btn btn-gold" onclick="confirmAddKind()">👶 Kind anlegen &amp; Vertrag generieren</button>
     <button onclick="window.closeAddKindModal()" style="margin-top:10px;width:100%;padding:12px;border:none;background:transparent;color:#a07828;font-family:'Nunito',sans-serif;font-weight:700;cursor:pointer">Abbrechen</button>
@@ -980,12 +978,11 @@ const INFOMAPPE_DEFS=[
   {id:'sonstiges',   icon:'📋', label:'Sonstiges',                    color:'#7f8c8d'},
 ];
 
-// ── Passwort-Hashing (SHA-256 + Salt) ─────────────────────
-async function hashPass(username,password){
-  const encoder=new TextEncoder();
-  const data=encoder.encode(username.toLowerCase()+':'+password+':maeusenest-salt');
-  const buf=await crypto.subtle.digest('SHA-256',data);
-  return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');
+// ── Einladungscode-Generator ───────────────────────────────
+// Langer Zufallscode für die Erstregistrierung/den Zugangs-Reset der Eltern.
+function genInviteCode(){
+  const bytes=crypto.getRandomValues(new Uint8Array(9));
+  return Array.from(bytes).map(b=>b.toString(36).padStart(2,'0')).join('').slice(0,12).toUpperCase();
 }
 
 // ── Real-time listeners ────────────────────────────────────
@@ -1026,8 +1023,8 @@ function renderAnkuendigungen(){
   el.innerHTML=ANKUENDIGUNGEN.map(a=>`
     <div class="ank-card ${a.prioritaet||'normal'}">
       <div class="ank-card-body">
-        <div class="ank-card-titel">${a.titel||'Ankündigung'}</div>
-        <div class="ank-card-text">${a.text||''}</div>
+        <div class="ank-card-titel">${escHtml(a.titel||'Ankündigung')}</div>
+        <div class="ank-card-text">${escHtml(a.text||'')}</div>
         <div class="ank-card-meta">
           <span class="ank-prio ank-prio-${a.prioritaet||'normal'}">${PRIO[a.prioritaet]||'Normal'}</span>
           ${a.datum||''} ${a.ablauf?'· Ablauf: '+a.ablauf.split('-').reverse().join('.'):''}
@@ -1441,6 +1438,7 @@ window.onChatInput=function(){
   clearTimeout(typingTimer);
   typingTimer=setTimeout(()=>{setDoc(doc(db,'typing',currentChatId),{claudiaTyping:0},{merge:true}).catch(()=>{});},3000);
 };
+function escHtml(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML;}
 function _renderMsgs(msgs,c){
   const childEmoji=c?.emoji||'🐭';
   const typingEl=document.getElementById('typingIndicator');
@@ -1450,11 +1448,11 @@ function _renderMsgs(msgs,c){
     let content='';
     if(m.type==='file'){
       if(m.fileType&&m.fileType.startsWith('image/')){
-        content=`<img src="${m.fileData}" alt="${m.fileName||'Bild'}"/><div style="font-size:0.72rem;opacity:0.7;margin-top:2px">📎 ${m.fileName||'Bild'}</div>`;
+        content=`<img src="${m.fileData}" alt="${escHtml(m.fileName||'Bild')}"/><div style="font-size:0.72rem;opacity:0.7;margin-top:2px">📎 ${escHtml(m.fileName||'Bild')}</div>`;
       }else{
-        content=`<a class="msg-file-link" href="${m.fileData}" download="${m.fileName||'Datei'}">📎 ${m.fileName||'Datei'}</a>`;
+        content=`<a class="msg-file-link" href="${m.fileData}" download="${escHtml(m.fileName||'Datei')}">📎 ${escHtml(m.fileName||'Datei')}</a>`;
       }
-    }else{content=m.text||'';}
+    }else{content=escHtml(m.text||'');}
     const checks=isCl?`<span class="msg-checks${(m.ts||0)<=_parentLastRead?' read':''}" data-ts="${m.ts||0}">✓✓</span>`:'';
     const avatar=`<div class="chat-avatar-msg">${isCl?'👩‍💼':childEmoji}</div>`;
     const bubble=`<div class="msg-bubble ${m.dir||'claudia'}">${content}<div class="msg-meta">${m.time||''}${checks}</div></div>`;
@@ -1615,16 +1613,14 @@ function renderKindMgmtList(){
         <div class="kind-acc-section">🔑 Eltern-Login</div>
         ${eu?`
         <div style="background:var(--cream);border-radius:10px;padding:10px 12px;font-size:0.84rem;color:var(--brown);margin-bottom:8px;line-height:1.8">
-          <div>👤 <strong>Benutzername:</strong> ${eu}</div>
-          <div>📧 <strong>E-Mail:</strong> ${ed.email||'—'}</div>
-          <div>🔑 <strong>Passwort:</strong> ${ed.pass||'—'}</div>
+          <div>👤 <strong>Benutzername (intern):</strong> ${escHtml(eu)}</div>
+          <div>📧 <strong>E-Mail:</strong> ${escHtml(ed.email||'—')}</div>
+          <div>🔐 <strong>Status:</strong> ${ed.uid?'✅ registriert':'⏳ noch nicht registriert'}</div>
         </div>
-        <div style="font-size:0.74rem;color:#a07828;font-weight:700;margin-bottom:4px">PASSWORT ÄNDERN</div>
         <div class="pass-row" style="margin-bottom:4px">
-          <input class="pass-input" id="pass-${eu}" type="text" value="${ed.pass||''}" placeholder="Neues Passwort…"/>
-          <button class="btn-sm btn-gold" onclick="window.savePass('${eu}')">✉️ Speichern & Mail</button>
+          <button class="btn-sm btn-gold" onclick="window.resetElternZugang('${eu}')">🔄 Zugang zurücksetzen</button>
         </div>
-        <div style="font-size:0.72rem;color:#a07828;margin-bottom:4px">Speichert neues Passwort und öffnet automatisch eine E-Mail an die Eltern.</div>`
+        <div style="font-size:0.72rem;color:#a07828;margin-bottom:4px">Setzt den Zugang zurück und verschickt automatisch einen neuen Einladungscode per E-Mail. Die Eltern wählen ihr Passwort danach selbst.</div>`
         :'<div style="font-size:0.8rem;color:#a07828;margin-bottom:4px">Noch kein Elternzugang angelegt.</div>'}
 
         <div class="kind-acc-section">✏️ Stammdaten</div>
@@ -3280,7 +3276,7 @@ window.genRechtsDoc=async function(type){
 
 // ── Kind hinzufügen ────────────────────────────────────────
 window.openAddKindModal=function(){
-  ['akVorname','akFamilienname','akAlter','akBeginn','akElternName','akUsername','akPasswort','akEmail'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+  ['akVorname','akFamilienname','akAlter','akBeginn','akElternName','akUsername','akEmail'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   newKindEmoji='🐭';newKindColor='#ffe599';
   document.querySelectorAll('.emoji-btn').forEach((b,i)=>b.classList.toggle('selected',i===0));
   document.querySelectorAll('.color-dot').forEach((b,i)=>b.classList.toggle('selected',i===0));
@@ -3311,23 +3307,31 @@ window.confirmAddKind=async function(){
   const beginn=document.getElementById('akBeginn').value;
   const elternName=document.getElementById('akElternName').value.trim();
   const username=document.getElementById('akUsername').value.trim().toLowerCase();
-  const passwort=document.getElementById('akPasswort').value.trim();
   const email=document.getElementById('akEmail').value.trim();
-  if(!vorname||!familienname||!alter||!beginn||!elternName||!username||!passwort){showToast('⚠️ Bitte alle Pflichtfelder ausfüllen!');return;}
-  if(passwort.length<4){showToast('⚠️ Passwort mind. 4 Zeichen!');return;}
+  if(!vorname||!familienname||!alter||!beginn||!elternName||!username||!email){showToast('⚠️ Bitte alle Pflichtfelder ausfüllen!');return;}
   const fullName=vorname+' '+familienname;
   try{
     const kindRef=await addDoc(collection(db,'kinder'),{name:fullName,vorname,familienname,age:alter,emoji:newKindEmoji,color:newKindColor,status:'abwesend',arrivedAt:'',sleepAt:'',goneAt:'',present:[],absent:[],notes:'',betreuungsBeginn:beginn,ts:Date.now()});
-    const hashedPass=await hashPass(username,passwort);
-    await setDoc(doc(db,'eltern',username),{name:elternName,email,pass:hashedPass,kind:kindRef.id,kindName:fullName,ts:Date.now()});
+    await setDoc(doc(db,'eltern',username),{name:elternName,email,uid:null,kind:kindRef.id,kindName:fullName,ts:Date.now()});
+    const inviteCode=genInviteCode();
+    await setDoc(doc(db,'invites',inviteCode),{elternId:username,kindId:kindRef.id,createdAt:Date.now()});
     window.closeAddKindModal();
     showToast(`✅ ${fullName} wurde hinzugefügt!`);
     setTimeout(()=>{
       generateContractPDF({vorname,familienname,alter,beginn,emoji:newKindEmoji},{name:elternName,email,username},kindRef.id);
-      setTimeout(()=>generateLoginPDF(fullName,elternName,username,passwort,kindRef.id),600);
+      setTimeout(()=>generateLoginPDF(fullName,elternName,email,inviteCode,kindRef.id),600);
+      setTimeout(()=>_sendInviteMail(elternName,email,inviteCode),1200);
     },800);
   }catch(e){console.error(e);showToast('❌ Fehler: '+e.message);}
 };
+
+// Öffnet ein Mail-Fenster mit dem Registrierungslink + Einladungscode.
+function _sendInviteMail(elternName,email,inviteCode){
+  if(!email)return;
+  const subj=encodeURIComponent('🐭 Mäusenest – Ihre Registrierung für die Eltern-App');
+  const body=encodeURIComponent(`Liebe/r ${elternName},\n\nherzlich willkommen bei Claudias Mäusenest! Bitte registrieren Sie sich einmalig in der Eltern-App:\n\n🌐 App: https://laurinanoah-rgb.github.io/amausenest/eltern-app.html\n👤 E-Mail: ${email}\n🔑 Einladungscode: ${inviteCode}\n\nWählen Sie bei der Registrierung Ihr eigenes, persönliches Passwort. Der Einladungscode ist nur für die einmalige Registrierung gültig.\n\nMit freundlichen Grüßen\nClaudia – Claudias Mäusenest`);
+  window.open('mailto:'+email+'?subject='+subj+'&body='+body,'_blank');
+}
 
 // ── Unfallberichte ─────────────────────────────────────────
 window.selectRadio=function(groupId,el,cls){
@@ -3591,7 +3595,7 @@ window.printContract=function(kindId){
   );
 };
 
-function generateLoginPDF(kindName,elternName,username,passwort,kindId){
+function generateLoginPDF(kindName,elternName,email,inviteCode,kindId){
   const {jsPDF}=window.jspdf;
   const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
   const PW=210,PH=297,ML=25,MR=25,TW=PW-ML-MR;
@@ -3634,7 +3638,7 @@ function generateLoginPDF(kindName,elternName,username,passwort,kindId){
   doc.setDrawColor('#ECA108');doc.setLineWidth(0.5);doc.roundedRect(ML,y,TW,52,3,3,'S');
 
   doc.setFontSize(10);doc.setFont('helvetica','bold');doc.setTextColor('#875E0A');
-  doc.text('🔑  Ihre Zugangsdaten',ML+5,y+8);
+  doc.text('🔑  Ihre Registrierungsdaten',ML+5,y+8);
 
   // URL
   doc.setFontSize(8.5);doc.setTextColor('#555555');doc.setFont('helvetica','bold');
@@ -3642,37 +3646,38 @@ function generateLoginPDF(kindName,elternName,username,passwort,kindId){
   doc.setFont('helvetica','normal');doc.setTextColor('#1a5276');
   doc.text('https://laurinanoah-rgb.github.io/amausenest/eltern-app.html',ML+35,y+17);
 
-  // Username
+  // E-Mail
   doc.setFontSize(8.5);doc.setTextColor('#555555');doc.setFont('helvetica','bold');
-  doc.text('Benutzername:',ML+5,y+26);
+  doc.text('E-Mail:',ML+5,y+26);
   doc.setFillColor('#ffffff');doc.roundedRect(ML+35,y+21,70,7,1,1,'F');
   doc.setDrawColor('#cccccc');doc.setLineWidth(0.3);doc.roundedRect(ML+35,y+21,70,7,1,1,'S');
   doc.setFont('helvetica','bold');doc.setTextColor('#000000');doc.setFontSize(10);
-  doc.text(username,ML+37,y+26);
+  doc.text(email,ML+37,y+26);
 
-  // Password
+  // Einladungscode
   doc.setFontSize(8.5);doc.setTextColor('#555555');doc.setFont('helvetica','bold');
-  doc.text('Passwort:',ML+5,y+37);
+  doc.text('Einladungscode:',ML+5,y+37);
   doc.setFillColor('#ffffff');doc.roundedRect(ML+35,y+32,70,7,1,1,'F');
   doc.setDrawColor('#cccccc');doc.setLineWidth(0.3);doc.roundedRect(ML+35,y+32,70,7,1,1,'S');
   doc.setFont('helvetica','bold');doc.setTextColor('#000000');doc.setFontSize(10);
-  doc.text(passwort,ML+37,y+37);
+  doc.text(inviteCode,ML+37,y+37);
 
   // Hinweis
   doc.setFontSize(7.5);doc.setFont('helvetica','italic');doc.setTextColor('#888888');
-  doc.text('Passwort kann jederzeit bei Claudia geändert werden.',ML+5,y+47);
+  doc.text('Der Code gilt nur für die einmalige Registrierung. Ihr Passwort wählen Sie selbst.',ML+5,y+47);
 
   y+=60;
 
   // ── Anleitung ──
   doc.setDrawColor('#ECA108');doc.setLineWidth(0.6);doc.line(ML,y,PW-MR,y);y+=8;
   doc.setFontSize(10);doc.setFont('helvetica','bold');doc.setTextColor('#875E0A');
-  doc.text('So melden Sie sich an:',ML,y);y+=7;
+  doc.text('So registrieren Sie sich (nur beim ersten Mal):',ML,y);y+=7;
   const steps=[
     '1.  Öffnen Sie die App-Adresse in Ihrem Smartphone-Browser (Chrome oder Safari empfohlen).',
-    '2.  Geben Sie Ihren Benutzernamen und Ihr Passwort ein.',
-    '3.  Tippen Sie auf „Anmelden".',
-    '4.  Für einfachen Zugang: Speichern Sie die Seite als App auf Ihrem Startbildschirm\n     (iPhone: Teilen → „Zum Home-Bildschirm" / Android: Menü → „Zum Startbildschirm").',
+    '2.  Tippen Sie auf „Registrieren" und geben Sie E-Mail + Einladungscode ein.',
+    '3.  Wählen Sie Ihr eigenes, persönliches Passwort.',
+    '4.  Ab jetzt einfach mit E-Mail + Ihrem Passwort einloggen. Passwort vergessen? Über „Passwort vergessen" jederzeit selbst zurücksetzen.',
+    '5.  Für einfachen Zugang: Speichern Sie die Seite als App auf Ihrem Startbildschirm\n     (iPhone: Teilen → „Zum Home-Bildschirm" / Android: Menü → „Zum Startbildschirm").',
   ];
   doc.setFont('helvetica','normal');doc.setTextColor('#000000');doc.setFontSize(9.5);
   steps.forEach(s=>{
@@ -3965,19 +3970,22 @@ function renderElternList(){
   const el=document.getElementById('elternList');if(!el)return;
   const sorted=Object.values(ELTERN).sort((a,b)=>a.name.localeCompare(b.name));
   if(!sorted.length){el.innerHTML='<div style="color:#a07828;font-size:0.9rem;text-align:center;padding:16px">Lade…</div>';return;}
-  el.innerHTML=sorted.map(e=>{const c=CHILDREN[e.kind];return`<div class="eltern-card"><div class="eltern-card-header"><div class="eltern-avatar" style="background:${c?c.color:'var(--cream)'}">${c?c.emoji:'👤'}</div><div><div class="eltern-name">${e.name}</div><div class="eltern-kind">Kind: ${c?c.name:e.kindName||e.kind} · Login: ${e.id}</div></div></div><div class="pass-row"><input class="pass-input" id="pass-${e.id}" type="text" value="${e.pass||''}" placeholder="Neues Passwort…"/><button class="btn-sm btn-gold" onclick="window.savePass('${e.id}')">💾</button></div></div>`;}).join('');
+  el.innerHTML=sorted.map(e=>{const c=CHILDREN[e.kind];const status=e.uid?'<span style="color:#2e7d32;font-weight:800">✅ registriert</span>':'<span style="color:#a07828;font-weight:800">⏳ noch nicht registriert</span>';return`<div class="eltern-card"><div class="eltern-card-header"><div class="eltern-avatar" style="background:${c?c.color:'var(--cream)'}">${c?c.emoji:'👤'}</div><div><div class="eltern-name">${escHtml(e.name)}</div><div class="eltern-kind">Kind: ${c?escHtml(c.name):escHtml(e.kindName||e.kind)} · ${escHtml(e.email||'keine E-Mail')}</div><div style="font-size:0.78rem;margin-top:2px">${status}</div></div></div><div class="pass-row"><button class="btn-sm btn-gold" onclick="window.resetElternZugang('${e.id}')">🔄 Zugang zurücksetzen</button></div></div>`;}).join('');
 }
-window.savePass=async function(id){
-  const v=document.getElementById('pass-'+id).value.trim();
-  if(!v||v.length<4){showToast('❌ Mind. 4 Zeichen!');return;}
-  await updateDoc(doc(db,'eltern',id),{pass:v});
-  showToast('✅ Passwort gespeichert!');
+window.resetElternZugang=async function(id){
   const ed=ELTERN[id]||{};
-  if(ed.email){
-    const subj=encodeURIComponent('🐭 Mäusenest – Ihre Login-Zugangsdaten');
-    const body=encodeURIComponent(`Liebe/r ${ed.name},\n\nIhre Zugangsdaten für die Mäusenest Eltern-App wurden aktualisiert:\n\n👤 Benutzername: ${id}\n🔑 Neues Passwort: ${v}\n\n🌐 App: https://laurinanoah-rgb.github.io/amausenest/eltern-app.html\n\nBitte speichern Sie diese Zugangsdaten sicher ab.\n\nMit freundlichen Grüßen\nClaudia – Claudias Mäusenest`);
-    window.open('mailto:'+ed.email+'?subject='+subj+'&body='+body,'_blank');
-  }
+  if(!ed.email){showToast('❌ Keine E-Mail hinterlegt – bitte zuerst ergänzen.');return;}
+  if(!confirm(`Zugang von "${ed.name}" wirklich zurücksetzen? Der bisherige Login wird ungültig, ein neuer Einladungscode wird per Mail verschickt.`))return;
+  try{
+    if(ed.uid){
+      await deleteDoc(doc(db,'uidMap',ed.uid)).catch(()=>{});
+    }
+    await updateDoc(doc(db,'eltern',id),{uid:null});
+    const inviteCode=genInviteCode();
+    await setDoc(doc(db,'invites',inviteCode),{elternId:id,kindId:ed.kind,createdAt:Date.now()});
+    showToast('✅ Zugang zurückgesetzt – neuer Code wird verschickt!');
+    _sendInviteMail(ed.name,ed.email,inviteCode);
+  }catch(e){console.error(e);showToast('❌ Fehler: '+e.message);}
 };
 
 function populateKindDropdown(){

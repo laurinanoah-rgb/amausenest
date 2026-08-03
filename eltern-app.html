@@ -210,13 +210,36 @@
     <div class="login-logo"><img src="./logo.png" alt="Claudias Mäusenest"/></div>
     <div class="login-title">Eltern-App</div>
     <div class="login-sub">Claudias Mäusenest · Ihr persönlicher Bereich</div>
-    <div class="login-box">
-      <div class="login-error" id="loginErr">❌ Benutzername oder Passwort falsch.</div>
-      <label class="form-label">BENUTZERNAME</label>
-      <input class="form-input" id="loginUser" type="text" placeholder="z.B. eltern.lena.mueller" autocomplete="username" autocapitalize="none"/>
+
+    <!-- LOGIN -->
+    <div class="login-box" id="loginView">
+      <div class="login-error" id="loginErr">❌ E-Mail oder Passwort falsch.</div>
+      <label class="form-label">E-MAIL</label>
+      <input class="form-input" id="loginUser" type="email" placeholder="ihre@email.de" autocomplete="username" autocapitalize="none"/>
       <label class="form-label">PASSWORT</label>
       <input class="form-input" id="loginPass" type="password" placeholder="••••••••" autocomplete="current-password"/>
       <button class="btn btn-gold" onclick="doLogin()">🔑 Einloggen</button>
+      <div style="text-align:center;margin-top:14px;font-size:0.82rem">
+        <a href="#" onclick="window.doForgotPassword();return false" style="color:var(--brown);font-weight:700;text-decoration:underline">Passwort vergessen?</a>
+      </div>
+      <div style="text-align:center;margin-top:8px;font-size:0.82rem">
+        Neu hier? <a href="#" onclick="window.showRegisterView();return false" style="color:var(--gold);font-weight:800;text-decoration:underline">Jetzt registrieren</a>
+      </div>
+    </div>
+
+    <!-- REGISTRIERUNG (einmalig, mit Einladungscode von Claudia) -->
+    <div class="login-box" id="registerView" style="display:none">
+      <div class="login-error" id="registerErr">❌ Registrierung fehlgeschlagen.</div>
+      <label class="form-label">EINLADUNGSCODE</label>
+      <input class="form-input" id="regCode" type="text" placeholder="von Claudia per E-Mail erhalten" autocapitalize="characters"/>
+      <label class="form-label">E-MAIL</label>
+      <input class="form-input" id="regEmail" type="email" placeholder="ihre@email.de" autocomplete="username" autocapitalize="none"/>
+      <label class="form-label">IHR NEUES PASSWORT</label>
+      <input class="form-input" id="regPass" type="password" placeholder="mind. 6 Zeichen" autocomplete="new-password"/>
+      <button class="btn btn-gold" onclick="doRegister()">✅ Registrieren</button>
+      <div style="text-align:center;margin-top:14px;font-size:0.82rem">
+        Bereits registriert? <a href="#" onclick="window.showLoginView();return false" style="color:var(--gold);font-weight:800;text-decoration:underline">Zum Login</a>
+      </div>
     </div>
   </div>
 
@@ -422,7 +445,7 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, doc, collection, onSnapshot, query, where, addDoc, getDoc, getDocs, updateDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { getAuth, signInAnonymously, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 // Für Push-Nachrichten (optional – benötigt VAPID Key in eltern-manifest.json und firebase-messaging-sw.js):
 // import { getMessaging, getToken, onMessage } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 
@@ -487,59 +510,87 @@ if('serviceWorker' in navigator){
   });
 }
 
-// ── Passwort-Hashing (SHA-256 + Salt) ─────────────────────
-async function hashPass(username,password){
-  const encoder=new TextEncoder();
-  const data=encoder.encode(username.toLowerCase()+':'+password+':maeusenest-salt');
-  const buf=await crypto.subtle.digest('SHA-256',data);
-  return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');
+// ── Login / Registrierung Ansicht wechseln ────────────────
+window.showRegisterView=function(){
+  document.getElementById('loginView').style.display='none';
+  document.getElementById('registerView').style.display='block';
+};
+window.showLoginView=function(){
+  document.getElementById('registerView').style.display='none';
+  document.getElementById('loginView').style.display='block';
+};
+
+// Lädt nach erfolgreichem Sign-in die Zuordnung (uidMap) und den
+// eltern-Datensatz und startet die Session.
+async function _loadSessionForUid(uid){
+  const mapSnap=await getDoc(doc(db,'uidMap',uid));
+  if(!mapSnap.exists())throw new Error('Kein Zugang gefunden – bitte bei Claudia melden.');
+  const {elternId,kindId}=mapSnap.data();
+  const elternSnap=await getDoc(doc(db,'eltern',elternId));
+  if(!elternSnap.exists())throw new Error('Eltern-Datensatz nicht gefunden.');
+  const d=elternSnap.data();
+  if(d.gesperrt)throw new Error('⛔ Zugang gesperrt. Bitte wende dich an die Tagesmutter.');
+  SESSION={username:elternId,kindId,kindName:d.kindName,elternName:d.name};
 }
 
 // ── Login ──────────────────────────────────────────────────
 window.doLogin=async function(){
-  const username=document.getElementById('loginUser').value.trim().toLowerCase();
+  const email=document.getElementById('loginUser').value.trim().toLowerCase();
   const pass=document.getElementById('loginPass').value;
   const errEl=document.getElementById('loginErr');
-  if(!username||!pass){showToast('⚠️ Bitte alles ausfüllen');return;}
+  if(!email||!pass){showToast('⚠️ Bitte alles ausfüllen');return;}
   try{
-    await signInAnonymously(auth);
-    const snap=await getDoc(doc(db,'eltern',username));
-    if(!snap.exists()){
-      errEl.textContent='❌ Benutzername oder Passwort falsch.';
-      errEl.classList.add('show');
-      signOut(auth);return;
-    }
-    const d=snap.data();
-    const storedPass=d.pass||'';
-    const hashedInput=await hashPass(username,pass);
-
-    let isValid=false;
-    if(storedPass===hashedInput){
-      // Passwort bereits gehasht – korrekt
-      isValid=true;
-    }else if(storedPass===pass){
-      // Altes Klartext-Passwort – automatisch auf Hash migrieren
-      isValid=true;
-      try{await updateDoc(doc(db,'eltern',username),{pass:hashedInput});}
-      catch(e){console.warn('Migration fehlgeschlagen:',e);}
-    }
-
-    if(!isValid){
-      errEl.textContent='❌ Benutzername oder Passwort falsch.';
-      errEl.classList.add('show');
-      signOut(auth);return;
-    }
-    if(d.gesperrt){
-      errEl.textContent='⛔ Zugang gesperrt. Bitte wende dich an die Tagesmutter.';
-      errEl.classList.add('show');
-      signOut(auth);return;
-    }
-    SESSION={username,kindId:d.kind,kindName:d.kindName,elternName:d.name};
+    const cred=await signInWithEmailAndPassword(auth,email,pass);
+    await _loadSessionForUid(cred.user.uid);
     errEl.classList.remove('show');
     startSession();
-  }catch(e){console.error(e);showToast('❌ Verbindungsfehler');}
+  }catch(e){
+    console.error(e);
+    errEl.textContent='❌ '+(e.message&&e.message.startsWith('⛔')?e.message:'E-Mail oder Passwort falsch.');
+    errEl.classList.add('show');
+    signOut(auth).catch(()=>{});
+  }
 };
 document.getElementById('loginPass').addEventListener('keydown',e=>{if(e.key==='Enter')window.doLogin();});
+
+// ── Passwort vergessen ─────────────────────────────────────
+window.doForgotPassword=async function(){
+  const email=(document.getElementById('loginUser').value||'').trim().toLowerCase();
+  if(!email){showToast('⚠️ Bitte zuerst Ihre E-Mail-Adresse eingeben');return;}
+  try{
+    await sendPasswordResetEmail(auth,email);
+    showToast('✅ E-Mail zum Zurücksetzen wurde verschickt!');
+  }catch(e){console.error(e);showToast('❌ Fehler: '+e.message);}
+};
+
+// ── Registrierung (einmalig, mit Einladungscode) ──────────
+window.doRegister=async function(){
+  const code=document.getElementById('regCode').value.trim().toUpperCase();
+  const email=document.getElementById('regEmail').value.trim().toLowerCase();
+  const pass=document.getElementById('regPass').value;
+  const errEl=document.getElementById('registerErr');
+  if(!code||!email||!pass){showToast('⚠️ Bitte alles ausfüllen');return;}
+  if(pass.length<6){showToast('⚠️ Passwort mind. 6 Zeichen');return;}
+  try{
+    const inviteSnap=await getDoc(doc(db,'invites',code));
+    if(!inviteSnap.exists()){
+      errEl.textContent='❌ Einladungscode ungültig oder bereits verwendet.';
+      errEl.classList.add('show');return;
+    }
+    const {elternId,kindId}=inviteSnap.data();
+    const cred=await createUserWithEmailAndPassword(auth,email,pass);
+    await updateDoc(doc(db,'eltern',elternId),{uid:cred.user.uid,email,inviteCode:code});
+    await setDoc(doc(db,'uidMap',cred.user.uid),{elternId,kindId});
+    await _loadSessionForUid(cred.user.uid);
+    errEl.classList.remove('show');
+    showToast('✅ Registrierung erfolgreich!');
+    startSession();
+  }catch(e){
+    console.error(e);
+    errEl.textContent='❌ Registrierung fehlgeschlagen: '+e.message;
+    errEl.classList.add('show');
+  }
+};
 
 function startSession(){
   // Datum & Begrüßung
@@ -1249,7 +1300,7 @@ window.showTab=function(tab){
   if(!_skipPush)history.pushState({tab:tab},'');
 };
 function showScreen(id){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));document.getElementById(id).classList.add('active');}
-window.logout=function(){if(chatUnsub)chatUnsub();if(kindUnsub)kindUnsub();if(docsUnsub)docsUnsub();signOut(auth);SESSION=null;KIND_DATA=null;showScreen('loginScreen');document.getElementById('loginUser').value='';document.getElementById('loginPass').value='';document.getElementById('pushBanner').style.display='none';};
+window.logout=function(){if(chatUnsub)chatUnsub();if(kindUnsub)kindUnsub();if(docsUnsub)docsUnsub();signOut(auth);SESSION=null;KIND_DATA=null;showScreen('loginScreen');window.showLoginView();document.getElementById('loginUser').value='';document.getElementById('loginPass').value='';document.getElementById('pushBanner').style.display='none';};
 
 function showToast(msg,dur=2800){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),dur);}
 function escHtml(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML;}
