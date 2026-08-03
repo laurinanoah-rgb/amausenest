@@ -2,84 +2,108 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ── Hilfsfunktionen ────────────────────────────────────────
+    // Hilfsfunktionen
     // Manager = eingeloggt mit Claudias E-Mail-Adresse
     function isManager() {
       return request.auth != null &&
              request.auth.token.email == 'claudia26.giehl@googlemail.com';
     }
 
-    // Eingeloggt = Manager ODER anonyme Eltern-Sitzung
+    // Eingeloggt = Manager ODER ein registrierter Elternteil
     function isAuth() {
       return request.auth != null;
     }
 
-    // ── Kinder ────────────────────────────────────────────────
-    // Nur Manager darf Kinder-Daten sehen und bearbeiten
-    match /kinder/{id} {
-      allow read, write: if isManager();
-      allow read: if isAuth(); // Eltern dürfen ihr eigenes Kind-Dokument lesen
+    // Ist dieser Auth-User an ein Kind gebunden? (uidMap existiert)
+    function isBound() {
+      return exists(/databases/$(database)/documents/uidMap/$(request.auth.uid));
+    }
+    function myElternId() {
+      return get(/databases/$(database)/documents/uidMap/$(request.auth.uid)).data.elternId;
+    }
+    function myKindId() {
+      return get(/databases/$(database)/documents/uidMap/$(request.auth.uid)).data.kindId;
     }
 
-    // ── Eltern ────────────────────────────────────────────────
-    // Manager: alles
-    // Eltern: eigenes Dokument lesen (für Login-Verifizierung nach anonymer Auth)
-    match /eltern/{id} {
-      allow read: if isAuth();
+    // Einladungscodes
+    match /invites/{code} {
+      allow get: if true;
       allow write: if isManager();
     }
 
-    // ── Dokumente / Akten ─────────────────────────────────────
-    // Manager: alles
-    // Eltern: nur für Eltern freigegebene Dokumente lesen
+    // uid zu Kind-Zuordnung
+    match /uidMap/{uid} {
+      allow get: if isManager() || (isAuth() && uid == request.auth.uid);
+      allow create: if isAuth() && uid == request.auth.uid
+        && get(/databases/$(database)/documents/eltern/$(request.resource.data.elternId)).data.uid == request.auth.uid
+        && get(/databases/$(database)/documents/eltern/$(request.resource.data.elternId)).data.kind == request.resource.data.kindId;
+      allow update, delete: if isManager();
+    }
+
+    // Kinder
+    match /kinder/{id} {
+      allow read, write: if isManager();
+      allow read: if isAuth() && isBound() && id == myKindId();
+    }
+
+    // Eltern
+    match /eltern/{id} {
+      allow read: if isManager() || (isAuth() && isBound() && id == myElternId());
+      allow create, delete: if isManager();
+      allow update: if isManager() ||
+        (isAuth()
+         && resource.data.uid == null
+         && request.resource.data.uid == request.auth.uid
+         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid','email','inviteCode']));
+    }
+
+    // Dokumente / Akten
     match /dokumente/{id} {
       allow read, write: if isManager();
       allow read: if isAuth() && resource.data.elternSichtbar == true;
     }
 
-    // ── Nachrichten ───────────────────────────────────────────
-    // Manager: alles
-    // Eltern: lesen & schreiben (eigenes Kind, geprüft über SESSION in App)
+    // Nachrichten
     match /nachrichten/{id} {
       allow read, write: if isManager();
-      allow read, write: if isAuth();
+      allow read: if isAuth() && isBound() && resource.data.kind == myKindId();
+      allow create: if isAuth() && isBound() && request.resource.data.kind == myKindId();
     }
 
-    // ── Ankündigungen ─────────────────────────────────────────
-    // Manager schreibt; Eltern lesen
+    // Ankuendigungen
     match /ankuendigungen/{id} {
       allow read: if isAuth();
       allow write: if isManager();
     }
 
-    // ── Krankmeldungen ────────────────────────────────────────
-    // Manager: alles; Eltern: lesen & schreiben
+    // Krankmeldungen
     match /krankmeldungen/{id} {
       allow read, write: if isManager();
-      allow read, write: if isAuth();
+      allow read: if isAuth() && (resource.data.typ == 'claudia' ||
+                    (isBound() && resource.data.kindId == myKindId()));
+      allow create: if isAuth() && isBound()
+                    && request.resource.data.typ == 'kind'
+                    && request.resource.data.kindId == myKindId();
     }
 
-    // ── Schließtage ───────────────────────────────────────────
-    // Manager schreibt; Eltern lesen
+    // Schliesstage
     match /schlisstage/{id} {
       allow read: if isAuth();
       allow write: if isManager();
     }
 
-    // ── Unfallberichte ────────────────────────────────────────
-    // Manager: alles; Eltern: lesen
+    // Unfallberichte
     match /unfallberichte/{id} {
       allow read, write: if isManager();
-      allow read: if isAuth();
+      allow read: if isAuth() && isBound() && resource.data.kindId == myKindId();
     }
 
-    // ── Tipp-Indikator & Lesebestätigungen ───────────────────
-    // Manager & Eltern: lesen & schreiben (für claudiaTyping, parentTyping, lastRead-Timestamps)
+    // Tipp-Indikator und Lesebestaetigungen
     match /typing/{id} {
       allow read, write: if isAuth();
     }
 
-    // ── Alles andere sperren ──────────────────────────────────
+    // Alles andere sperren
     match /{document=**} {
       allow read, write: if false;
     }
