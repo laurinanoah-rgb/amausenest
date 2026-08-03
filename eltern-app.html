@@ -442,6 +442,7 @@
   </div>
 </div>
 
+<script src="./shared.js"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, doc, collection, onSnapshot, query, where, addDoc, getDoc, getDocs, updateDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -1303,7 +1304,7 @@ function showScreen(id){document.querySelectorAll('.screen').forEach(s=>s.classL
 window.logout=function(){if(chatUnsub)chatUnsub();if(kindUnsub)kindUnsub();if(docsUnsub)docsUnsub();signOut(auth);SESSION=null;KIND_DATA=null;showScreen('loginScreen');window.showLoginView();document.getElementById('loginUser').value='';document.getElementById('loginPass').value='';document.getElementById('pushBanner').style.display='none';};
 
 function showToast(msg,dur=2800){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),dur);}
-function escHtml(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+// escHtml() kommt jetzt aus shared.js
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closePreview();});
 // ── Sync-Optimierung: Reconnect bei Vordergrund & Online ──
 // Wenn App aus Hintergrund kommt (z.B. Handy entsperrt), alle Listener neu starten

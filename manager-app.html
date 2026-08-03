@@ -941,6 +941,7 @@
 <div class="toast" id="toast"></div>
 
 
+<script src="./shared.js"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, collection, doc, onSnapshot, addDoc, query, where, updateDoc, deleteDoc, getDocs, writeBatch, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -1438,7 +1439,7 @@ window.onChatInput=function(){
   clearTimeout(typingTimer);
   typingTimer=setTimeout(()=>{setDoc(doc(db,'typing',currentChatId),{claudiaTyping:0},{merge:true}).catch(()=>{});},3000);
 };
-function escHtml(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+// escHtml() kommt jetzt aus shared.js
 function _renderMsgs(msgs,c){
   const childEmoji=c?.emoji||'🐭';
   const typingEl=document.getElementById('typingIndicator');
