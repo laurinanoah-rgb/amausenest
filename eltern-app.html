@@ -117,11 +117,16 @@
     .cal-nav{background:var(--cream);border:none;width:36px;height:36px;border-radius:50%;cursor:pointer;font-size:1rem;color:var(--brown);display:flex;align-items:center;justify-content:center}
     .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
     .cal-day-name{text-align:center;font-size:0.7rem;font-weight:800;color:var(--gold);padding:4px 0}
-    .cal-day{aspect-ratio:1;display:flex;align-items:center;justify-content:center;border-radius:8px;font-size:0.82rem;font-weight:700;color:#5a3e06}
+    .cal-day{position:relative;aspect-ratio:1;display:flex;align-items:center;justify-content:center;border-radius:8px;font-size:0.82rem;font-weight:700;color:#5a3e06;cursor:pointer;transition:transform .15s}
+    .cal-day:active{transform:scale(0.93)}
     .cal-day.present{background:#d4edda;color:#155724}
     .cal-day.absent{background:#f8d7da;color:#721c24}
     .cal-day.today{background:var(--gold);color:white}
     .cal-day.weekend{color:#ccc}
+    .cal-day.urlaub{background:linear-gradient(135deg,#60a5fa,#3b82f6);color:white}
+    .cal-day.krank{background:linear-gradient(135deg,#fb923c,#f97316);color:white}
+    .cal-day.schliesstag{background:repeating-linear-gradient(135deg,#e5e7eb,#e5e7eb 4px,#d1d5db 4px,#d1d5db 8px);color:#6b7280}
+    .cal-day.has-note::after{content:'';position:absolute;bottom:3px;width:4px;height:4px;border-radius:50%;background:currentColor}
     .cal-legend{display:flex;gap:14px;margin-top:12px;font-size:0.78rem;color:#a07828}
     .cal-stat{background:var(--white);border-radius:14px;padding:14px 16px;display:flex;justify-content:space-around;box-shadow:var(--shadow);margin-top:14px}
     .cs-item{text-align:center}
@@ -352,11 +357,15 @@
         <button class="cal-nav" onclick="changeMonth(1)">▶</button>
       </div>
       <div class="cal-grid" id="calGrid"></div>
-      <div class="cal-legend">
+      <div class="cal-legend" style="flex-wrap:wrap;row-gap:6px">
         <span>🟢 Anwesend</span>
         <span>🔴 Gefehlt</span>
         <span>🟡 Heute</span>
+        <span>🟠 Krank</span>
+        <span>🔵 Urlaub</span>
+        <span>⬜ Schließtag</span>
       </div>
+      <div style="text-align:center;font-size:0.7rem;color:#a07828;margin-top:2px;opacity:0.85">Tippe auf einen Tag für Details</div>
       <div class="cal-stat" id="calStat">
         <div class="cs-item"><div class="cs-num" id="csPresent">0</div><div class="cs-lbl">Anwesend</div></div>
         <div class="cs-item"><div class="cs-num" id="csAbsent">0</div><div class="cs-lbl">Gefehlt</div></div>
@@ -439,6 +448,16 @@
     <input id="krankNotiz" type="text" placeholder="z.B. Fieber, Erkältung…" style="width:100%;padding:11px 14px;border:2px solid rgba(236,161,8,0.3);border-radius:12px;font-family:'Nunito',sans-serif;font-size:0.9rem;outline:none;margin-bottom:18px;background:var(--cream)"/>
     <button onclick="window.submitKrankmeldung()" style="width:100%;padding:14px;background:#dc3545;border:none;border-radius:30px;color:white;font-family:'Nunito',sans-serif;font-weight:800;font-size:1rem;cursor:pointer;margin-bottom:10px">🤒 Krankmelden</button>
     <button onclick="window.closeKrankModal()" style="width:100%;padding:12px;border:none;background:transparent;color:#a07828;font-family:'Nunito',sans-serif;font-weight:700;cursor:pointer">Abbrechen</button>
+  </div>
+</div>
+
+<!-- TAG-DETAIL-MODAL (nur Anzeige) -->
+<div class="krank-modal" id="tagDetailModal" style="display:none" onclick="if(event.target===this)window.closeTagDetail()">
+  <div class="krank-modal-sheet">
+    <div style="font-weight:900;font-size:1.1rem;color:var(--brown);margin-bottom:14px;text-align:center" id="tagDetailTitle">📅 Tag</div>
+    <div id="tagDetailBadge" style="display:none;font-size:0.82rem;font-weight:800;text-align:center;padding:8px;border-radius:12px;margin-bottom:14px"></div>
+    <div id="tagDetailBody" style="font-size:0.9rem;color:var(--brown);line-height:1.9;margin-bottom:18px"></div>
+    <button onclick="window.closeTagDetail()" style="width:100%;padding:12px;border:none;background:var(--cream);color:var(--brown);border-radius:30px;font-family:'Nunito',sans-serif;font-weight:700;cursor:pointer">Schließen</button>
   </div>
 </div>
 
@@ -622,7 +641,49 @@ function startKindListener(){
     KIND_DATA={id:snap.id,...snap.data()};
     renderStatusCard();renderCal();
   });
+  startTageListener();
 }
+
+// ── Kalender-Tagesdaten (read-only für Eltern) ──────────────
+let ELTERN_TAGE={};
+function startTageListener(){
+  onSnapshot(collection(db,'kinder',SESSION.kindId,'tage'),snap=>{
+    ELTERN_TAGE={};
+    snap.forEach(d=>{ELTERN_TAGE[d.id]=d.data();});
+    renderCal();
+  });
+}
+function _elternDateStr(y,m,d){return y+'-'+String(m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');}
+window.openTagDetail=function(dateStr){
+  const dParts=dateStr.split('-').map(Number);
+  const dObj=new Date(dParts[0],dParts[1]-1,dParts[2]);
+  const days=['So','Mo','Di','Mi','Do','Fr','Sa'];
+  const months=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+  document.getElementById('tagDetailTitle').textContent='📅 '+days[dObj.getDay()]+', '+dParts[2]+'. '+months[dParts[1]-1]+' '+dParts[0];
+
+  const badge=document.getElementById('tagDetailBadge');
+  const ss=ELTERN_SCHLISSTAGE.find(s=>s.start<=dateStr&&s.end>=dateStr);
+  if(ss){
+    badge.style.display='block';badge.style.background='#e5e7eb';badge.style.color='#4b5563';
+    badge.textContent='🔒 Schließtag'+(ss.grund?' – '+ss.grund:'');
+  }else{badge.style.display='none';}
+
+  const t=ELTERN_TAGE[dateStr]||{};
+  const km=ELTERN_KRANKMELDUNGEN.find(k=>k.typ==='kind'&&k.kindId===SESSION.kindId&&k.datum===dateStr);
+  const rows=[];
+  if(t.ankunft)rows.push('🟢 Ankunft: '+t.ankunft+' Uhr');
+  if(t.schlaf)rows.push('😴 Schlafzeit: '+t.schlaf+' Uhr');
+  if(t.abholung)rows.push('🏠 Abholung: '+t.abholung+' Uhr');
+  if(t.urlaub)rows.push('🏖️ Urlaubstag');
+  if(km)rows.push('🤒 Krankgemeldet'+(km.notiz?': '+km.notiz:''));
+  if(t.notiz)rows.push('📝 Notiz: '+t.notiz);
+  document.getElementById('tagDetailBody').innerHTML=rows.length
+    ? rows.map(r=>`<div>${escHtml(r)}</div>`).join('')
+    : '<div style="color:#a07828;opacity:0.75">Keine Einträge für diesen Tag.</div>';
+
+  document.getElementById('tagDetailModal').style.display='flex';
+};
+window.closeTagDetail=function(){document.getElementById('tagDetailModal').style.display='none';};
 
 function renderStatusCard(){
   const c=KIND_DATA;
@@ -682,13 +743,22 @@ function renderCal(){
   for(let d=1;d<=dim;d++){
     const wd=new Date(calViewYear,calViewMonth,d).getDay();
     const isWd=wd>=1&&wd<=5;if(isWd&&(d<curD||(d===curD&&!isCurrentMonth)||(!isCurrentMonth&&calViewYear<curY)||(calViewYear===curY&&calViewMonth<curM)))wdCount++;
+    const dateStr=_elternDateStr(calViewYear,calViewMonth,d);
+    const tag=ELTERN_TAGE[dateStr];
+    const isUrlaub=tag&&tag.urlaub;
+    const isKrank=ELTERN_KRANKMELDUNGEN.some(k=>k.typ==='kind'&&k.kindId===SESSION.kindId&&k.datum===dateStr);
+    const isSchliesstag=ELTERN_SCHLISSTAGE.some(s=>s.start<=dateStr&&s.end>=dateStr);
     let cls='cal-day';
     const isToday=isCurrentMonth&&d===curD;
-    if(isToday)cls+=' today';
+    if(isSchliesstag)cls+=' schliesstag';
+    else if(isUrlaub)cls+=' urlaub';
+    else if(isKrank)cls+=' krank';
+    else if(isToday)cls+=' today';
     else if(present.includes(d)){cls+=' present';pCount++;}
     else if(absent.includes(d)){cls+=' absent';aCount++;}
     else if(wd===0||wd===6)cls+=' weekend';
-    g.innerHTML+=`<div class="${cls}">${d}</div>`;
+    if(tag&&tag.notiz)cls+=' has-note';
+    g.innerHTML+=`<div class="${cls}" onclick="window.openTagDetail('${dateStr}')">${d}</div>`;
   }
   document.getElementById('csPresent').textContent=pCount;
   document.getElementById('csAbsent').textContent=aCount;
@@ -1115,10 +1185,13 @@ async function loadElternUnfallberichte(){
 }
 
 // ── Krankmeldungen ─────────────────────────────────────────
+let ELTERN_KRANKMELDUNGEN=[];
 function startKrankmeldungListener(){
   const today=new Date().toISOString().split('T')[0];
   onSnapshot(collection(db,'krankmeldungen'),snap=>{
-    const claudiaKrank=snap.docs.some(d=>{const data=d.data();return data.typ==='claudia'&&data.datum===today;});
+    ELTERN_KRANKMELDUNGEN=snap.docs.map(d=>({id:d.id,...d.data()}));
+    renderCal();
+    const claudiaKrank=ELTERN_KRANKMELDUNGEN.some(data=>data.typ==='claudia'&&data.datum===today);
     const banner=document.getElementById('claudiaKrankBannerEltern');
     if(banner)banner.style.display=claudiaKrank?'flex':'none';
   });
@@ -1172,11 +1245,14 @@ function startAnkuendigungListener(){
 }
 
 // ── Schließtage für Eltern ─────────────────────────────────
+let ELTERN_SCHLISSTAGE=[];
 function startSchlisstageListener(){
   onSnapshot(collection(db,'schlisstage'),snap=>{
+    ELTERN_SCHLISSTAGE=snap.docs.map(d=>({id:d.id,...d.data()}));
+    renderCal();
     const today=new Date().toISOString().split('T')[0];
     const in30=new Date(Date.now()+30*24*60*60*1000).toISOString().split('T')[0];
-    const upcoming=snap.docs.map(d=>({id:d.id,...d.data()}))
+    const upcoming=ELTERN_SCHLISSTAGE
       .filter(s=>s.end>=today)
       .sort((a,b)=>a.start.localeCompare(b.start))
       .slice(0,4);
