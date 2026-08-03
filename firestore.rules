@@ -2,7 +2,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Hilfsfunktionen
+    // ── Hilfsfunktionen ────────────────────────────────────────
     // Manager = eingeloggt mit Claudias E-Mail-Adresse
     function isManager() {
       return request.auth != null &&
@@ -25,13 +25,21 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/uidMap/$(request.auth.uid)).data.kindId;
     }
 
-    // Einladungscodes
+    // ── Einladungscodes ────────────────────────────────────────
+    // Wird von Claudia beim Anlegen eines Kindes bzw. beim Zurücksetzen
+    // eines Zugangs erzeugt und per E-Mail an die Eltern verschickt.
+    // Der Code selbst ist das Geheimnis (langer Zufallsstring) – lesbar
+    // ohne Auth, damit die Registrierung überhaupt starten kann, aber
+    // nur demjenigen bekannt, der die E-Mail erhalten hat.
     match /invites/{code} {
       allow get: if true;
       allow write: if isManager();
     }
 
-    // uid zu Kind-Zuordnung
+    // ── uid ↔ Kind-Zuordnung ───────────────────────────────────
+    // Wird einmalig bei der Registrierung angelegt. Danach unveränderlich
+    // für den Elternteil selbst – nur Claudia kann sie beim Zurücksetzen
+    // eines Zugangs löschen.
     match /uidMap/{uid} {
       allow get: if isManager() || (isAuth() && uid == request.auth.uid);
       allow create: if isAuth() && uid == request.auth.uid
@@ -40,13 +48,17 @@ service cloud.firestore {
       allow update, delete: if isManager();
     }
 
-    // Kinder
+    // ── Kinder ──────────────────────────────────────────────────
+    // Manager: alles. Eltern: nur das eigene, gebundene Kind.
     match /kinder/{id} {
       allow read, write: if isManager();
       allow read: if isAuth() && isBound() && id == myKindId();
     }
 
-    // Eltern
+    // ── Eltern ────────────────────────────────────────────────
+    // Manager: alles. Eltern: nur der eigene Datensatz, erst nach Bindung.
+    // Einmalige Selbst-Bindung während der Registrierung erlaubt
+    // (setzt nur uid/email/inviteCode, sonst nichts).
     match /eltern/{id} {
       allow read: if isManager() || (isAuth() && isBound() && id == myElternId());
       allow create, delete: if isManager();
@@ -57,26 +69,36 @@ service cloud.firestore {
          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid','email','inviteCode']));
     }
 
-    // Dokumente / Akten
+    // ── Dokumente / Akten ─────────────────────────────────────
+    // Manager: alles. Eltern: nur freigegebene Dokumente ihres eigenen
+    // Kindes, plus die allgemeine Infomappe (Speisekarte, Hausordnung etc.).
+    // "allgemein"/"privat" (nicht kindgebunden) sind bewusst NICHT für
+    // Eltern lesbar, da eltern-app.html diese ohnehin nie anzeigt.
     match /dokumente/{id} {
       allow read, write: if isManager();
-      allow read: if isAuth() && resource.data.elternSichtbar == true;
+      allow read: if isAuth() && resource.data.elternSichtbar == true &&
+                    (resource.data.recipient == 'infomappe' ||
+                     (isBound() && resource.data.recipient == myKindId()));
     }
 
-    // Nachrichten
+    // ── Nachrichten ───────────────────────────────────────────
+    // Manager: alles. Eltern: nur Nachrichten des eigenen, gebundenen Kindes.
     match /nachrichten/{id} {
       allow read, write: if isManager();
       allow read: if isAuth() && isBound() && resource.data.kind == myKindId();
       allow create: if isAuth() && isBound() && request.resource.data.kind == myKindId();
     }
 
-    // Ankuendigungen
+    // ── Ankündigungen ─────────────────────────────────────────
+    // Manager schreibt; alle eingeloggten Eltern lesen (bewusst global).
     match /ankuendigungen/{id} {
       allow read: if isAuth();
       allow write: if isManager();
     }
 
-    // Krankmeldungen
+    // ── Krankmeldungen ────────────────────────────────────────
+    // Manager: alles. "typ:claudia" (Claudia krank) ist global sichtbar,
+    // "typ:kind" nur für das eigene, gebundene Kind.
     match /krankmeldungen/{id} {
       allow read, write: if isManager();
       allow read: if isAuth() && (resource.data.typ == 'claudia' ||
@@ -86,24 +108,27 @@ service cloud.firestore {
                     && request.resource.data.kindId == myKindId();
     }
 
-    // Schliesstage
+    // ── Schließtage ───────────────────────────────────────────
+    // Manager schreibt; alle eingeloggten Eltern lesen (bewusst global).
     match /schlisstage/{id} {
       allow read: if isAuth();
       allow write: if isManager();
     }
 
-    // Unfallberichte
+    // ── Unfallberichte ────────────────────────────────────────
+    // Manager: alles. Eltern: nur Berichte des eigenen, gebundenen Kindes.
     match /unfallberichte/{id} {
       allow read, write: if isManager();
       allow read: if isAuth() && isBound() && resource.data.kindId == myKindId();
     }
 
-    // Tipp-Indikator und Lesebestaetigungen
+    // ── Tipp-Indikator & Lesebestätigungen ───────────────────
+    // Manager & Eltern: lesen & schreiben
     match /typing/{id} {
       allow read, write: if isAuth();
     }
 
-    // Alles andere sperren
+    // ── Alles andere sperren ──────────────────────────────────
     match /{document=**} {
       allow read, write: if false;
     }
