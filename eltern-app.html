@@ -445,7 +445,7 @@
 <script src="./shared.js"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, doc, collection, onSnapshot, query, where, addDoc, getDoc, getDocs, updateDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, collection, onSnapshot, query, where, orderBy, limitToLast, addDoc, getDoc, getDocs, updateDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 // Für Push-Nachrichten (optional – benötigt VAPID Key in eltern-manifest.json und firebase-messaging-sw.js):
 // import { getMessaging, getToken, onMessage } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
@@ -727,7 +727,7 @@ function _renderMsgs(msgs){
     let content='';
     if(m.type==='file'){
       if(m.fileType&&m.fileType.startsWith('image/')){
-        content=`<img src="${m.fileData}" alt="${escHtml(m.fileName||'Bild')}"/><div style="font-size:0.72rem;opacity:0.7;margin-top:2px">📎 ${escHtml(m.fileName||'Bild')}</div>`;
+        content=`<img src="${m.fileData}" alt="${escHtml(m.fileName||'Bild')}" loading="lazy"/><div style="font-size:0.72rem;opacity:0.7;margin-top:2px">📎 ${escHtml(m.fileName||'Bild')}</div>`;
       }else{
         content=`<a class="msg-file-link" href="${m.fileData}" download="${escHtml(m.fileName||'Datei')}">📎 ${escHtml(m.fileName||'Datei')}</a>`;
       }
@@ -742,7 +742,8 @@ function startChatListener(){
   if(chatUnsub)chatUnsub();
   _markChatRead(SESSION.kindId);
   _startTypingListener(SESSION.kindId);
-  chatUnsub=onSnapshot(query(collection(db,'nachrichten'),where('kind','==',SESSION.kindId)),snap=>{
+  // Nur die letzten 200 Nachrichten laden (Performance bei langer Chat-Historie)
+  chatUnsub=onSnapshot(query(collection(db,'nachrichten'),where('kind','==',SESSION.kindId),orderBy('ts'),limitToLast(200)),snap=>{
     const msgs=[];snap.forEach(d=>msgs.push(d.data()));msgs.sort((a,b)=>(a.ts||0)-(b.ts||0));
     const cm=document.getElementById('chatMessages');
     const ti=document.getElementById('typingIndicator');
@@ -764,7 +765,9 @@ window.sendMsg=async function(){
   input.value='';
 };
 window.sendFileMsg=async function(input){
-  const file=input.files[0];if(!file)return;
+  let file=input.files[0];if(!file)return;
+  showToast('⏳ Datei wird verarbeitet…',4000);
+  file=await compressImageIfNeeded(file);
   if(file.size>700*1024){showToast('⚠️ Datei zu groß! Max. 700 KB');input.value='';return;}
   showToast('⏳ Datei wird gesendet…',4000);
   try{

@@ -53,6 +53,15 @@ service cloud.firestore {
     match /kinder/{id} {
       allow read, write: if isManager();
       allow read: if isAuth() && isBound() && id == myKindId();
+
+      // Tagesdaten (Ankunft/Schlaf/Abholzeit/Notiz/Urlaub je Kalendertag).
+      // Eigene Subcollection statt Map-Feld, damit einzelne Tage geändert werden
+      // können, ohne das ganze kinder-Dokument neu zu schreiben, und damit das
+      // 1MB-Dokumentlimit auch nach Jahren an Daten nicht erreicht wird.
+      match /tage/{datum} {
+        allow read, write: if isManager();
+        allow read: if isAuth() && isBound() && id == myKindId();
+      }
     }
 
     // ── Eltern ────────────────────────────────────────────────
@@ -66,7 +75,9 @@ service cloud.firestore {
         (isAuth()
          && resource.data.uid == null
          && request.resource.data.uid == request.auth.uid
-         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid','email','inviteCode']));
+         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid','email','inviteCode'])
+         && request.resource.data.email is string && request.resource.data.email.size() <= 200
+         && request.resource.data.inviteCode is string);
     }
 
     // ── Dokumente / Akten ─────────────────────────────────────
@@ -86,7 +97,15 @@ service cloud.firestore {
     match /nachrichten/{id} {
       allow read, write: if isManager();
       allow read: if isAuth() && isBound() && resource.data.kind == myKindId();
-      allow create: if isAuth() && isBound() && request.resource.data.kind == myKindId();
+      // Serverseitige Validierung: Text/Absender müssen Strings in plausibler
+      // Länge sein, damit kein Client (auch bei Bugs im Frontend) Datenmüll
+      // oder überlange Payloads in die Datenbank schreiben kann.
+      allow create: if isAuth() && isBound() && request.resource.data.kind == myKindId()
+        && request.resource.data.dir == 'parent'
+        && (!('text' in request.resource.data) ||
+            (request.resource.data.text is string && request.resource.data.text.size() <= 4000))
+        && (!('from' in request.resource.data) ||
+            (request.resource.data.from is string && request.resource.data.from.size() <= 200));
     }
 
     // ── Ankündigungen ─────────────────────────────────────────
@@ -103,9 +122,14 @@ service cloud.firestore {
       allow read, write: if isManager();
       allow read: if isAuth() && (resource.data.typ == 'claudia' ||
                     (isBound() && resource.data.kindId == myKindId()));
+      // Serverseitige Validierung analog zu Nachrichten (Größe/Typ der Felder).
       allow create: if isAuth() && isBound()
                     && request.resource.data.typ == 'kind'
-                    && request.resource.data.kindId == myKindId();
+                    && request.resource.data.kindId == myKindId()
+                    && (!('notiz' in request.resource.data) ||
+                        (request.resource.data.notiz is string && request.resource.data.notiz.size() <= 2000))
+                    && (!('datum' in request.resource.data) ||
+                        request.resource.data.datum is string);
     }
 
     // ── Schließtage ───────────────────────────────────────────
@@ -126,6 +150,16 @@ service cloud.firestore {
     // Manager & Eltern: lesen & schreiben
     match /typing/{id} {
       allow read, write: if isAuth();
+    }
+
+    // ── Audit-Log ─────────────────────────────────────────────
+    // Append-only Protokoll wichtiger Manager-Aktionen (Kind angelegt,
+    // archiviert, Zugang zurückgesetzt, ...). Nur der Manager darf lesen
+    // und neue Einträge anlegen; Ändern/Löschen ist niemandem erlaubt,
+    // damit das Log als Nachweis unveränderlich bleibt.
+    match /auditlog/{id} {
+      allow read, create: if isManager();
+      allow update, delete: if false;
     }
 
     // ── Alles andere sperren ──────────────────────────────────
