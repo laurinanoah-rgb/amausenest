@@ -1,0 +1,28 @@
+name: Täglicher Mitternachts-Reset
+
+# Läuft stündlich (UTC). Das Script selbst prüft anhand der Berlin-Zeit, ob
+# ein neuer Tag begonnen hat, und tut sonst nichts – so klappt der Reset
+# zuverlässig kurz nach 0 Uhr deutscher Zeit, egal ob Sommer- oder Winterzeit
+# ist, und egal ob irgendjemand die App an dem Tag geöffnet hat.
+on:
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch: {} # manuell auslösbar über den "Run workflow"-Button zum Testen
+
+jobs:
+  reset:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Firebase Admin SDK installieren
+        run: npm install firebase-admin
+
+      - name: Reset ausführen
+        run: node scripts/daily-reset.js
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
